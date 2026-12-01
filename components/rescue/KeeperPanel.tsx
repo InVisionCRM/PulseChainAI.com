@@ -6,7 +6,9 @@
 //
 // The wording is careful on purpose and stays short WITHOUT dropping the two
 // honesty rules this component has always carried: the schedule is stated in
-// plain words (a computed "03:00 UTC" once drifted false when the cron moved),
+// plain words, from the cron itself (a computed "03:00 UTC" once drifted false
+// when the cron moved, and "every hour" outlived the move to every 10 minutes
+// — lib/hex/keeperSchedule.ts now reads it from vercel.json),
 // and the fuel line says donation — not investment, nothing owed in return.
 // There is deliberately NO claim about what the keeper key can or cannot do; a
 // safety promise that drifts out of date is worse than none at all.
@@ -38,7 +40,7 @@ export interface KeeperFuel {
 /** Below this the runway turns red and says so in words, not only color. */
 const LOW_DAYS = 14;
 
-const compact = (n: number) =>
+export const compact = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : `${Math.round(n)}`;
 
 /** The runway in the unit a person would say it in, plus the other reading. */
@@ -49,6 +51,24 @@ function runway(days: number): { head: string; sub: string } {
   if (days < 60) return { head: `${Math.round(days)} days`, sub: `≈ ${months.toFixed(1)} months` };
   if (days < 730) return { head: `${months.toFixed(1)} months`, sub: `≈ ${Math.round(days)} days` };
   return { head: `${years.toFixed(1)} years`, sub: `≈ ${Math.round(months)} months` };
+}
+
+/** Runway from the fuel figures; null when either side could not be read. */
+export function fuelOutlook(fuel: KeeperFuel): {
+  left: { head: string; sub: string } | null;
+  low: boolean;
+  dryOn: string | null;
+} {
+  const { balancePls, plsPerDay, measuredAt } = fuel;
+  const days = balancePls != null && plsPerDay != null && plsPerDay > 0 ? balancePls / plsPerDay : null;
+  return {
+    left: days != null ? runway(days) : null,
+    low: days != null && days < LOW_DAYS,
+    dryOn:
+      days != null && days < 3650
+        ? new Date(measuredAt + days * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+        : null,
+  };
 }
 
 function FuelStat({ label, value, sub, extra, tone }: { label: string; value: string; sub: string; extra?: string; tone?: 'low' }) {
@@ -69,7 +89,8 @@ function FuelStat({ label, value, sub, extra, tone }: { label: string; value: st
   );
 }
 
-export function KeeperPanel({ address, fuel }: { address: string; fuel: KeeperFuel }) {
+/** The keeper address in full, with copy and explorer buttons. */
+export function KeeperAddress({ address }: { address: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
@@ -83,15 +104,42 @@ export function KeeperPanel({ address, fuel }: { address: string; fuel: KeeperFu
   };
 
   return (
+    <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-2.5 py-2">
+      <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-tight text-[var(--text)]">
+        {address}
+      </code>
+      <button
+        type="button"
+        onClick={copy}
+        className="shrink-0 rounded-md border border-[var(--line)] p-1.5 text-[var(--text-faint)] transition-colors hover:text-[var(--text)]"
+        aria-label="Copy the keeper wallet address"
+      >
+        {copied ? <IconCheck className="h-3.5 w-3.5 text-emerald-400" /> : <IconCopy className="h-3.5 w-3.5" />}
+      </button>
+      <a
+        href={pulsechainAddressUrl(address)}
+        target="_blank"
+        rel="noreferrer"
+        className="shrink-0 rounded-md border border-[var(--line)] p-1.5 text-[var(--text-faint)] transition-colors hover:text-[var(--text)]"
+        aria-label="Open the keeper wallet in the explorer"
+      >
+        <IconExternalLink className="h-3.5 w-3.5" />
+      </a>
+    </div>
+  );
+}
+
+export function KeeperPanel({ address, fuel, cadenceMin }: { address: string; fuel: KeeperFuel; cadenceMin: number }) {
+  return (
     <div className="relative overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <div className="font-poppins flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-faint)]">
             <IconClock className="h-3.5 w-3.5" /> The sweep
           </div>
-          <div className="font-jost mt-1 text-lg font-bold text-[var(--text)]">Every hour, on the hour</div>
+          <div className="font-jost mt-1 text-lg font-bold text-[var(--text)]">Every {cadenceMin} minutes</div>
           <p className="font-poppins mt-0.5 text-[12px] text-[var(--text-muted)]">
-            Biggest bleeders first, never inside the 14-day grace, never twice.
+            Most HEX protected per unit of gas first, never inside the 14-day grace, never twice.
           </p>
         </div>
         <div>
@@ -107,41 +155,16 @@ export function KeeperPanel({ address, fuel }: { address: string; fuel: KeeperFu
 
       <FuelGauge fuel={fuel} />
 
-      <div className="mt-3 flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-2.5 py-2">
-        <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-tight text-[var(--text)]">
-          {address}
-        </code>
-        <button
-          type="button"
-          onClick={copy}
-          className="shrink-0 rounded-md border border-[var(--line)] p-1.5 text-[var(--text-faint)] transition-colors hover:text-[var(--text)]"
-          aria-label="Copy the keeper wallet address"
-        >
-          {copied ? <IconCheck className="h-3.5 w-3.5 text-emerald-400" /> : <IconCopy className="h-3.5 w-3.5" />}
-        </button>
-        <a
-          href={pulsechainAddressUrl(address)}
-          target="_blank"
-          rel="noreferrer"
-          className="shrink-0 rounded-md border border-[var(--line)] p-1.5 text-[var(--text-faint)] transition-colors hover:text-[var(--text)]"
-          aria-label="Open the keeper wallet in the explorer"
-        >
-          <IconExternalLink className="h-3.5 w-3.5" />
-        </a>
+      <div className="mt-3">
+        <KeeperAddress address={address} />
       </div>
     </div>
   );
 }
 
 function FuelGauge({ fuel }: { fuel: KeeperFuel }) {
-  const { balancePls, plsPerDay, windowDays, spentPls, rescueCount, plsPerRescue, measuredAt } = fuel;
-  const days = balancePls != null && plsPerDay != null && plsPerDay > 0 ? balancePls / plsPerDay : null;
-  const left = days != null ? runway(days) : null;
-  const low = days != null && days < LOW_DAYS;
-  const dryOn =
-    days != null && days < 3650
-      ? new Date(measuredAt + days * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-      : null;
+  const { balancePls, plsPerDay, windowDays, spentPls, rescueCount, plsPerRescue } = fuel;
+  const { left, low, dryOn } = fuelOutlook(fuel);
 
   return (
     <div className="mt-4 border-t border-[var(--line)] pt-3">
