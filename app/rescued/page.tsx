@@ -26,6 +26,8 @@ import { HEX_GRADIENT } from '@/components/hex/HexAmount';
 import { RescuedBy } from '@/components/rescue/RescueBrand';
 import { RescueList } from '@/components/rescue/RescueList';
 import { KeeperPanel, type KeeperFuel } from '@/components/rescue/KeeperPanel';
+import { KeeperBanner } from '@/components/rescue/KeeperBanner';
+import { keeperCadenceMinutes } from '@/lib/hex/keeperSchedule';
 import { Manifesto, ManifestoLink } from '@/components/rescue/Manifesto';
 import { UpcomingBleeders } from '@/components/rescue/UpcomingBleeders';
 import { findUpcomingBleeders, defaultMinPrincipalHex, defaultMaxPrincipalHex } from '@/lib/hex/rescue';
@@ -265,6 +267,7 @@ export default async function RescueWallPage() {
   // personal wallets, 283 Safe multisigs, 306 Hedron HSI contracts and ~11
   // other contracts — each counted as the address that owns the stake.
   const wallets = new Set(rescues.map((r) => r.stakerAddr.toLowerCase())).size;
+  const cadence = keeperCadenceMinutes();
   const manifesto = {
     rescues: t.count,
     wallets,
@@ -279,6 +282,18 @@ export default async function RescueWallPage() {
       className="min-h-screen w-full bg-[var(--app-bg)] [--viz-a:#d96406] [--viz-b:#d6186e] [--viz-c:#2a78d6] [--viz-gain:#0d9488] [--viz-loss:#be123c] dark:[--viz-a:#dd7300] dark:[--viz-b:#ff2e7e] dark:[--viz-c:#3987e5] dark:[--viz-gain:#0d9488] dark:[--viz-loss:#e11d48]"
     >
       <Manifesto figures={manifesto} />
+      <KeeperBanner
+        address={KEEPER_ADDRESS}
+        fuel={fuel}
+        cadenceMin={cadence}
+        stats={{
+          rescues: t.count,
+          wallets,
+          toStakersHex: t.penaltyHex / 2,
+          // Rows come newest first (lib/db/hexRescues.ts orders by block, descending).
+          lastRescueAt: rescues.length > 0 ? rescues[0].timestamp : null,
+        }}
+      />
       <div className="mx-auto w-full max-w-5xl px-4 py-6 md:px-6 md:py-10">
         {/* ── Hero: always-dark molten HEX panel, whatever the theme ──
             The panel pins the ink text vars locally so children built on the
@@ -319,7 +334,7 @@ export default async function RescueWallPage() {
                 label="Stakes rescued"
                 value={t.count}
                 fmt="int"
-                sub="the keeper sweeps every hour"
+                sub={`the keeper sweeps every ${cadence} minutes`}
                 gradient
               />
               <HeroNumber
@@ -408,7 +423,7 @@ export default async function RescueWallPage() {
 
             {/* ── The keeper: schedule, fuel, address ── */}
             <div className="mt-3">
-              <KeeperPanel address={KEEPER_ADDRESS} fuel={fuel} />
+              <KeeperPanel address={KEEPER_ADDRESS} fuel={fuel} cadenceMin={cadence} />
             </div>
 
             {t.unpriced > 0 && (

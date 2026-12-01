@@ -126,7 +126,10 @@ export default function RootLayout({
   // The HEX and SuperStake pages are about one asset each, not a pair the
   // visitor is looking for, so a pair search at the top of them is just a bar
   // in the way of the content. It stays reachable from the bottom-nav Search.
+  // The Rescue Wall also pins its own keeper bar at top-0, which this one
+  // would sit on top of.
   const isSingleAssetPage =
+    pathname === "/rescued" ||
     pathname === "/hex-dashboard" ||
     pathname === "/hex-strategist" ||
     pathname === "/superstake" ||
