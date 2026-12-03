@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   IconBook,
   IconPhoneOutgoing,
+  IconSnowflake,
   IconSparkles,
   IconX,
 } from "@tabler/icons-react";
@@ -48,6 +49,11 @@ export const NavigationDrawer = ({ isOpen, onClose }: NavigationDrawerProps) => 
       href: "/hex-strategist",
       // eslint-disable-next-line @next/next/no-img-element
       icon: <img src="/hex-logo.svg" alt="HEX" className="h-8 w-8 object-contain" />,
+    },
+    {
+      label: "Rescue Wall",
+      href: "/rescued",
+      icon: <IconSnowflake className="h-8 w-8" />,
     },
     {
       label: "Learn AI",

@@ -12,6 +12,7 @@ import {
   IconChevronDown,
   IconX,
   IconBook,
+  IconSnowflake,
 } from "@tabler/icons-react";
 import { ArtIcon } from "@/components/ui/ArtIcon";
 import { DesktopSearchBar } from "@/components/DesktopSearchBar";
@@ -155,6 +156,14 @@ export default function RootLayout({
       label: "HEX Strategist",
       href: "/hex-strategist",
       icon: <ArtIcon src="/hex-logo.svg" alt="HEX" />,
+    },
+    {
+      // The snowflake is the Rescue Wall's own mark ("We freeze them").
+      label: "Rescue Wall",
+      href: "/rescued",
+      icon: (
+        <IconSnowflake className="h-5 w-5 shrink-0 text-[var(--text)]" />
+      ),
     },
     {
       label: "Learn AI",
