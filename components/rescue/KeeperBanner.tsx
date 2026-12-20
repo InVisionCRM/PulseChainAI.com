@@ -1,12 +1,12 @@
 'use client';
 
-// The keeper's heartbeat, pinned to the top of the Rescue Wall: a countdown to
-// the next scheduled sweep beside the fuel runway, and — one tap — a drawer
-// that walks through good accounting and lays out the record, the fuel and the
-// keeper wallet.
+// The keeper's schedule, pinned to the top of the Rescue Wall: a countdown to
+// the next sweep beside the fuel runway, and — one tap — a drawer that walks
+// through good accounting and lays out the record, the fuel and the keeper
+// wallet.
 //
 // Honesty rules, the same ones KeeperPanel carries:
-// - The countdown and the beats on the trace are the cron's SCHEDULE
+// - The countdown and the stated run time are the cron's SCHEDULE
 //   (lib/hex/keeperSchedule.ts). The page cannot see whether a run found work
 //   or succeeded, so nothing here claims it did — it says "next sweep".
 // - Every figure is as of page load and says so. The page is ~1.9 MB gzipped
@@ -14,12 +14,10 @@
 //   not re-fetched on a timer; only the clock is live.
 // - A fuel figure that could not be read draws as a dash.
 //
-// Motion is transform, opacity and clip-path only. The trace drifts by moving
-// one composited layer once a second with a 1 s linear transition — no 60 fps
-// re-render (the wall's old infinite loop read as the page glitching).
-// The entrance classes are in the server HTML, so the load animation starts
-// on first paint rather than blinking out and back in at hydration. Reduced
-// motion gets the settled state with every animation off.
+// Motion is transform, opacity and clip-path only. The entrance classes are in
+// the server HTML, so the load animation starts on first paint rather than
+// blinking out and back in at hydration. Reduced motion gets the settled
+// state with every animation off.
 
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { IconAlertTriangle, IconChevronDown } from '@tabler/icons-react';
@@ -80,10 +78,27 @@ function useSecond(): number | null {
   return now;
 }
 
-const mmss = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+/** Countdown a person can read at twice-monthly range: days and hours, then
+ *  hours and minutes inside the last day. */
+const formatRemaining = (ms: number) => {
+  const totalMin = Math.max(0, Math.floor(ms / MINUTE));
+  const days = Math.floor(totalMin / (60 * 24));
+  const hours = Math.floor((totalMin % (60 * 24)) / 60);
+  const mins = totalMin % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${String(mins).padStart(2, '0')}m`;
+  return `${mins}m`;
 };
+
+const sweepWhen = (t: number) =>
+  new Date(t).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'UTC',
+  }) + ' UTC';
 
 const ago = (ms: number) => {
   const m = Math.max(0, Math.floor(ms / MINUTE));
@@ -108,130 +123,23 @@ function Digits({ text }: { text: string }) {
   );
 }
 
-/* ───────────────────────────────── trace ───────────────────────────────── */
-
-const H = 36;
-const BASE = 23;
-/** Half the width of one beat, and how far left of the pen a new one lands so
- *  it appears whole instead of creeping out from under the clip. */
-const HALF = 13;
-const LEAD = 16;
-const BEAT = 'M-13 0 Q-10 -4.5 -7.5 0 L-4 0 L-2.4 3 L0 -17 L2.4 6.5 L4.6 0 L7.5 0 Q10.5 -5.5 13 0';
-
-/**
- * The scheduled sweeps as an ECG trace: one beat per sweep, drifting left as
- * time passes, newest at the pen on the right. Positions are laid out on a
- * fixed time axis from `origin` and the whole layer is translated, so a second
- * passing moves one composited layer rather than redrawing the line.
- */
-function Trace({ now, every, origin, glide, urgent }: { now: number; every: number; origin: number; glide: boolean; urgent: boolean }) {
-  const wrap = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(0);
-  useEffect(() => {
-    const el = wrap.current;
-    if (!el) return;
-    setW(el.clientWidth);
-    const ro = new ResizeObserver(() => setW(el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const span = every * 1.5 * MINUTE;
-  const k = w > LEAD ? (w - LEAD) / span : 0;
-  const from = now - span - every * MINUTE;
-  const beats = sweepsBetween(from, now, every);
-  // The svg starts at `left` on the layer's time axis and its contents are
-  // drawn relative to that, so re-anchoring it each second moves nothing on
-  // screen; only the layer's transform moves, and that glides.
-  const left = (from - origin) * k;
-  const x = (t: number) => (t - origin) * k - left;
-  // The line runs a little past the pen so the 1 s glide never shows its end.
-  const end = x(now) + LEAD + 60;
-  let d = `M0 ${BASE}`;
-  for (const b of beats) d += ` L${(x(b) - HALF).toFixed(2)} ${BASE} M${(x(b) + HALF).toFixed(2)} ${BASE}`;
-  d += ` L${end.toFixed(2)} ${BASE}`;
-  const shift = w - LEAD - (now - origin) * k;
-  const live = beats.length > 0 && beats[beats.length - 1] > origin ? beats[beats.length - 1] : null;
-
-  return (
-    <div className="relative min-w-0 flex-1" style={{ height: H }}>
-      <div
-        ref={wrap}
-        className="kb-wipe absolute inset-0 overflow-hidden"
-        style={{ maskImage: 'linear-gradient(to right, transparent 0, #000 24%)', WebkitMaskImage: 'linear-gradient(to right, transparent 0, #000 24%)' }}
-      >
-        {w > 0 && (
-          <div
-            className="absolute inset-y-0 left-0"
-            style={{
-              transform: `translateX(${shift.toFixed(2)}px)`,
-              transition: glide ? 'transform 1s linear' : undefined,
-              willChange: glide ? 'transform' : undefined,
-            }}
-          >
-            <svg
-              width={Math.ceil(end)}
-              height={H}
-              className="absolute top-0 block overflow-visible"
-              style={{ left: `${left.toFixed(2)}px`, filter: `drop-shadow(0 0 3px ${ACCENT}88)` }}
-              aria-hidden="true"
-            >
-              <path d={d} fill="none" stroke={ACCENT} strokeOpacity={0.55} strokeWidth={1.4} strokeLinecap="round" />
-              {beats.map((b, i) => (
-                <g key={b} transform={`translate(${x(b).toFixed(2)} ${BASE})`}>
-                  <path
-                    d={BEAT}
-                    fill="none"
-                    stroke={ACCENT}
-                    strokeWidth={1.8}
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    className="kb-beat"
-                    style={{ animationDelay: b > origin ? '0s' : `${0.95 + i * 0.14}s` }}
-                  />
-                </g>
-              ))}
-            </svg>
-          </div>
-        )}
-      </div>
-      {/* The pen: where "now" is drawn. It breathes, and quickens in the last ten seconds. */}
-      <span className="pointer-events-none absolute right-0 h-0 w-0" style={{ top: BASE }} aria-hidden="true">
-        <span
-          className={`absolute -left-[7px] -top-[7px] h-[14px] w-[14px] rounded-full ${urgent ? 'kb-breathe-fast' : 'kb-breathe'}`}
-          style={{ background: `radial-gradient(circle, ${ACCENT}aa 0%, ${ACCENT}00 70%)` }}
-        />
-        <span className="kb-pen absolute -left-[2.5px] -top-[2.5px] h-[5px] w-[5px] rounded-full" style={{ background: ACCENT, boxShadow: `0 0 8px ${ACCENT}` }} />
-        {glide && live != null && now - live < 2500 && (
-          <span
-            key={live}
-            className="kb-ripple absolute rounded-full border"
-            style={{ left: -LEAD - 18, top: -18, width: 36, height: 36, borderColor: ACCENT }}
-          />
-        )}
-      </span>
-    </div>
-  );
-}
-
 /* ───────────────────────────────── banner ──────────────────────────────── */
 
 export function KeeperBanner({
   address,
   fuel,
-  cadenceMin,
+  scheduleLabel,
   stats,
 }: {
   address: string;
   fuel: KeeperFuel;
-  cadenceMin: number;
+  scheduleLabel: string;
   stats: KeeperBannerStats;
 }) {
   const now = useSecond();
   // `instant` = the reader asked for reduced motion. CSS turns the keyframes
   // off for them; this turns off what JS adds (glide, ripple, edge light).
   const { instant } = useSettled();
-  const [origin] = useState(() => Date.now());
   const [open, setOpen] = useState(false);
   // Bumped on every open so the drawer's entrance replays each time.
   const [opens, setOpens] = useState(0);
@@ -242,11 +150,10 @@ export function KeeperBanner({
   const drawerId = useId();
 
   const { left, low } = fuelOutlook(fuel);
-  const next = now != null ? nextSweep(now, cadenceMin) : null;
+  const next = now != null ? nextSweep(now) : null;
   const remaining = now != null && next != null ? next - now : null;
-  const urgent = remaining != null && remaining <= 10_000;
-  const latest = now != null ? sweepsBetween(now - 2500, now, cadenceMin)[0] : undefined;
-  const beatNow = !instant && latest != null && latest > origin;
+  const latest = now != null ? sweepsBetween(now - 2500, now)[0] : undefined;
+  const beatNow = !instant && latest != null;
 
   const close = useCallback(() => {
     setOpen(false);
@@ -343,23 +250,23 @@ export function KeeperBanner({
             <span className={`block ${label}`}>Next sweep</span>
             <span
               className={`${MONO} block text-[21px] font-bold leading-[1.15] tabular-nums md:text-[24px]`}
-              style={{
-                color: urgent ? ACCENT : '#ffffff',
-                textShadow: urgent ? `0 0 14px ${ACCENT}99` : 'none',
-                transition: instant ? undefined : `color 0.4s ${EASE}, text-shadow 0.4s ${EASE}`,
-              }}
+              style={{ color: '#ffffff' }}
             >
-              <Digits text={remaining != null ? mmss(remaining) : '--:--'} />
-              <span className="sr-only">{remaining != null ? `Next scheduled sweep in ${mmss(remaining)}` : 'Next scheduled sweep'}</span>
+              <Digits text={remaining != null ? formatRemaining(remaining) : '—'} />
+              <span className="sr-only">{remaining != null ? `Next scheduled sweep in ${formatRemaining(remaining)}` : 'Next scheduled sweep'}</span>
             </span>
           </span>
 
-          {/* the heartbeat */}
-          {now != null ? (
-            <Trace now={now} every={cadenceMin} origin={origin} glide={!instant} urgent={urgent} />
-          ) : (
-            <span className="min-w-0 flex-1" style={{ height: H }} />
-          )}
+          {/* next run, in UTC — a twice-monthly clock, not a minute-scale heartbeat */}
+          <span className="kb-in min-w-0 flex-1" style={{ animationDelay: '0.1s' }}>
+            <span className={`block ${label}`}>Runs</span>
+            <span className={`${MONO} block truncate text-[13px] font-semibold leading-tight text-white md:text-[15px]`}>
+              {scheduleLabel}
+            </span>
+            <span className={`${MONO} block truncate text-[10px] leading-[1.1] text-[var(--text-muted)]`}>
+              {next != null ? sweepWhen(next) : '—'}
+            </span>
+          </span>
 
           {/* rescued — desktop only, the bar stays one row on a phone */}
           <span className="kb-in hidden shrink-0 lg:block" style={{ animationDelay: '0.15s' }}>
@@ -451,7 +358,7 @@ export function KeeperBanner({
               key={opens}
               address={address}
               fuel={fuel}
-              cadenceMin={cadenceMin}
+              scheduleLabel={scheduleLabel}
               stats={stats}
               now={now}
               onClose={close}
@@ -492,14 +399,14 @@ function Fig({ label, children, sub, tone }: { label: string; children: ReactNod
 function DrawerBody({
   address,
   fuel,
-  cadenceMin,
+  scheduleLabel,
   stats,
   now,
   onClose,
 }: {
   address: string;
   fuel: KeeperFuel;
-  cadenceMin: number;
+  scheduleLabel: string;
   stats: KeeperBannerStats;
   now: number | null;
   onClose: () => void;
@@ -510,7 +417,7 @@ function DrawerBody({
     { head: 'It matures', line: 'The term ends. For 14 days the owner can end it with nothing lost.' },
     { head: 'Then it bleeds', line: 'From the 15th day late, HEX takes 1/700th of principal + interest every day, until none is left.' },
     { head: 'Anyone can freeze it', line: 'Good accounting can be run on any matured stake, by anyone. It locks the penalty where it stands. Nothing moves to the caller — the HEX stays the owner’s.' },
-    { head: 'The keeper runs it', line: `Every ${cadenceMin} minutes, on the keeper’s own gas: most HEX protected per unit of gas first, never inside the grace, never twice.` },
+    { head: 'The keeper runs it', line: `${scheduleLabel}, on the keeper’s own gas: most HEX protected per unit of gas first, never inside the grace, never twice.` },
   ];
 
   return (

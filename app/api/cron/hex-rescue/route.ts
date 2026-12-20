@@ -1,4 +1,4 @@
-// Hourly keeper: freezes HEX stakes that are bleeding out.
+// Twice-monthly keeper: freezes HEX stakes that are bleeding out.
 //
 // A matured HEX stake loses 1/700th of itself per day past a 14-day grace
 // period until somebody calls `stakeGoodAccounting` on it. Anyone may make that
@@ -9,11 +9,11 @@
 // Why the work is BOUNDED per run rather than draining the backlog in one go:
 // a serverless invocation has a wall clock, and each stake costs a handful of
 // round trips (resolve the index, estimate, broadcast). So this takes a bite,
-// reports what it did, and leaves the rest for the next hour. About 23 stakes
-// a day go past grace on PulseChain, so the steady state is covered many times
-// over and the backlog drains between the gaps — which is why this runs hourly
-// rather than daily. It is still bounded per run, so a large backlog costs the
-// same per hour as a small one; only the number of hours changes.
+// reports what it did, and leaves the rest for the next scheduled run. The
+// cron fires at 05:00 UTC on the 1st and 15th (see vercel.json) — twice a
+// month, after the daily stake-mirror sync — so a fortnight of newly eligible
+// stakes has to fit in one invocation. Anything left when the clock runs out
+// waits until the next 1st or 15th.
 //
 // Without HEX_RESCUE_PRIVATE_KEY set this runs as a dry run and reports what it
 // would have done, which is also what makes it safe to deploy before the key
@@ -50,13 +50,15 @@ import { HEX_ADDRESS, LATE_PENALTY_SCALE_DAYS } from '@/lib/hex/hexDay';
 import { markGoodAccounted } from '@/lib/db/hexLockedStakes';
 
 export const revalidate = 0;
-// 5 minutes (Vercel Pro allows up to 800s). Paired with the 10-minute schedule in
-// vercel.json, so a run always ends before the next one starts.
-export const maxDuration = 300;
+// Vercel Pro allows up to 800s. The previous 300s / 270s budget assumed the
+// next run was 10 minutes away. Measured 7–20 Dec 2026, the keeper froze 282
+// stakes in 14 days, and a busy wave ran ~24 rescues in ~70s — a fortnight
+// of that work needs most of the 800s ceiling, not five minutes.
+export const maxDuration = 800;
 
 /** Stop starting new stakes past this, leaving room to finish the one in hand
  *  and return a report rather than being killed mid-flight. */
-const TIME_BUDGET_MS = 270_000;
+const TIME_BUDGET_MS = 770_000;
 /**
  * How many stakes one run may rescue in total.
  *
@@ -68,10 +70,9 @@ const TIME_BUDGET_MS = 270_000;
  * once is what wedged this keeper.
  *
  * So the run works in WAVES of MAX_IN_FLIGHT, waiting for each to confirm
- * before starting the next, up to this many in total. In practice TIME_BUDGET_MS
- * ends the run long before 500 on a single serverless invocation — the cap is
- * there so a long-running or more frequent schedule is not the thing that
- * limits it.
+ * before starting the next, up to this many in total. TIME_BUDGET_MS is what
+ * ends a long fortnightly run; 500 is high enough that the clock, not the
+ * cap, is the limit.
  */
 const MAX_PER_RUN = 500;
 
@@ -97,8 +98,9 @@ export async function GET(request: NextRequest) {
     const maxPrincipalHex = defaultMaxPrincipalHex();
     // The gas reserve: under it, only the bigger stakes are rescued, so a low
     // wallet keeps saving what matters most rather than emptying itself on
-    // small ones. Checked once per run — a run spends a few tens of thousands
-    // of PLS at most, far under the reserve. A dry run has no wallet to guard.
+    // small ones. Checked once per run. A fortnightly batch is larger than the
+    // old 10-minute bite, but still well under the 500k PLS reserve at the
+    // ~23k PLS/day pace measured in Oct 2026. A dry run has no wallet to guard.
     const reservePls = defaultReservePls();
     const reserveMinHex = defaultReserveMinHex();
     let balancePls: number | null = null;
@@ -161,8 +163,10 @@ export async function GET(request: NextRequest) {
      * at the top (it was picked for ranking high), and is re-read on chain by
      * every run before any new work — measured on 2026-10-04 at ~1,600
      * sequential calls by evening, most of the time budget, with runs falling
-     * from 75 rescues to 12. Recorded only on proof from the chain, never on
-     * send: a transaction that never mines must leave its stake a candidate.
+     * from 75 rescues to 12. On a twice-monthly schedule that wasted work
+     * would sit in front of a fortnight of real rescues. Recorded only on
+     * proof from the chain, never on send: a transaction that never mines
+     * must leave its stake a candidate.
      */
     const confirmedFrozen: string[] = [];
 
@@ -183,7 +187,7 @@ export async function GET(request: NextRequest) {
         if (!status) break; // cannot read the nonce: stop rather than guess
         if (status.stuck >= MAX_IN_FLIGHT) {
           waitedOut = true;
-          break; // the wave did not clear inside the budget — leave it for the next run
+          break; // the wave did not clear inside the budget — leave it for the next scheduled run
         }
         nonce = status.mined;
         pendingNonce = status.pending;

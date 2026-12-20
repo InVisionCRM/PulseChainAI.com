@@ -10,7 +10,7 @@
     },
     {
       "path": "/api/cron/hex-rescue",
-      "schedule": "*/10 * * * *"
+      "schedule": "0 5 1,15 * *"
     },
     {
       "path": "/api/cron/hex-stake-sync",
