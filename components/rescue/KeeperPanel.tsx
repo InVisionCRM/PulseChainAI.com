@@ -7,7 +7,7 @@
 // The wording is careful on purpose and stays short WITHOUT dropping the two
 // honesty rules this component has always carried: the schedule is stated in
 // plain words, from the cron itself (a computed "03:00 UTC" once drifted false
-// when the cron moved, and "every hour" outlived the move to every 10 minutes
+// when the cron moved, and "every hour" outlived later moves of the schedule
 // — lib/hex/keeperSchedule.ts now reads it from vercel.json),
 // and the fuel line says donation — not investment, nothing owed in return.
 // There is deliberately NO claim about what the keeper key can or cannot do; a
@@ -129,7 +129,7 @@ export function KeeperAddress({ address }: { address: string }) {
   );
 }
 
-export function KeeperPanel({ address, fuel, cadenceMin }: { address: string; fuel: KeeperFuel; cadenceMin: number }) {
+export function KeeperPanel({ address, fuel, scheduleLabel }: { address: string; fuel: KeeperFuel; scheduleLabel: string }) {
   return (
     <div className="relative overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -137,7 +137,7 @@ export function KeeperPanel({ address, fuel, cadenceMin }: { address: string; fu
           <div className="font-poppins flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-faint)]">
             <IconClock className="h-3.5 w-3.5" /> The sweep
           </div>
-          <div className="font-jost mt-1 text-lg font-bold text-[var(--text)]">Every {cadenceMin} minutes</div>
+          <div className="font-jost mt-1 text-lg font-bold text-[var(--text)]">{scheduleLabel}</div>
           <p className="font-poppins mt-0.5 text-[12px] text-[var(--text-muted)]">
             Most HEX protected per unit of gas first, never inside the 14-day grace, never twice.
           </p>

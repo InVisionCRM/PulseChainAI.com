@@ -27,7 +27,7 @@ import { RescuedBy } from '@/components/rescue/RescueBrand';
 import { RescueList } from '@/components/rescue/RescueList';
 import { KeeperPanel, type KeeperFuel } from '@/components/rescue/KeeperPanel';
 import { KeeperBanner } from '@/components/rescue/KeeperBanner';
-import { keeperCadenceMinutes } from '@/lib/hex/keeperSchedule';
+import { keeperScheduleLabel } from '@/lib/hex/keeperSchedule';
 import { Manifesto, ManifestoLink } from '@/components/rescue/Manifesto';
 import { UpcomingBleeders } from '@/components/rescue/UpcomingBleeders';
 import { findUpcomingBleeders, defaultMinPrincipalHex, defaultMaxPrincipalHex } from '@/lib/hex/rescue';
@@ -267,7 +267,7 @@ export default async function RescueWallPage() {
   // personal wallets, 283 Safe multisigs, 306 Hedron HSI contracts and ~11
   // other contracts — each counted as the address that owns the stake.
   const wallets = new Set(rescues.map((r) => r.stakerAddr.toLowerCase())).size;
-  const cadence = keeperCadenceMinutes();
+  const scheduleLabel = keeperScheduleLabel();
   const manifesto = {
     rescues: t.count,
     wallets,
@@ -285,7 +285,7 @@ export default async function RescueWallPage() {
       <KeeperBanner
         address={KEEPER_ADDRESS}
         fuel={fuel}
-        cadenceMin={cadence}
+        scheduleLabel={scheduleLabel}
         stats={{
           rescues: t.count,
           wallets,
@@ -334,7 +334,7 @@ export default async function RescueWallPage() {
                 label="Stakes rescued"
                 value={t.count}
                 fmt="int"
-                sub={`the keeper sweeps every ${cadence} minutes`}
+                sub={`the keeper sweeps ${scheduleLabel}`}
                 gradient
               />
               <HeroNumber
@@ -423,7 +423,7 @@ export default async function RescueWallPage() {
 
             {/* ── The keeper: schedule, fuel, address ── */}
             <div className="mt-3">
-              <KeeperPanel address={KEEPER_ADDRESS} fuel={fuel} cadenceMin={cadence} />
+              <KeeperPanel address={KEEPER_ADDRESS} fuel={fuel} scheduleLabel={scheduleLabel} />
             </div>
 
             {t.unpriced > 0 && (
